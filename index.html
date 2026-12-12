@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHR+ 実績・戦績</title>
+<meta name="description" content="SuperHostRoles+ の部屋での称号と戦績を、フレンドコードで確認できます。">
+<style>
+  :root { --bg:#0f1220; --card:#181c2e; --line:#2a3050; --text:#e8ebf7; --sub:#9aa3c7; --acc:#ffb000; --red:#ff4d4d; --green:#33d17a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; line-height:1.6; }
+  header { padding:32px 20px 12px; text-align:center; }
+  h1 { margin:0; font-size:28px; letter-spacing:.02em; }
+  h1 span:nth-child(1){color:#ff9900} h1 span:nth-child(2){color:#ff3b3b} h1 span:nth-child(3){color:#2ee66b}
+  header p { margin:6px 0 0; color:var(--sub); font-size:14px; }
+  main { max-width:760px; margin:0 auto; padding:12px 16px 48px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-top:16px; }
+  h2 { margin:0 0 12px; font-size:18px; }
+  form { display:flex; gap:8px; }
+  input { flex:1; min-width:0; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#0c0f1a; color:var(--text); font-size:16px; }
+  button { padding:12px 18px; border-radius:10px; border:0; background:var(--acc); color:#1b1400; font-weight:700; font-size:15px; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  .hint { color:var(--sub); font-size:13px; margin:8px 0 0; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-top:14px; }
+  .stat { background:#0c0f1a; border:1px solid var(--line); border-radius:10px; padding:12px; text-align:center; }
+  .stat b { display:block; font-size:24px; }
+  .stat small { color:var(--sub); }
+  .titles { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .title { padding:6px 12px; border-radius:999px; background:rgba(255,176,0,.12); border:1px solid rgba(255,176,0,.5); color:var(--acc); font-size:14px; }
+  .name { font-size:22px; font-weight:700; }
+  .muted { color:var(--sub); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .tab { background:#0c0f1a; color:var(--sub); border:1px solid var(--line); padding:8px 12px; font-weight:600; }
+  .tab.on { background:var(--acc); color:#1b1400; border-color:var(--acc); }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:10px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--sub); font-weight:600; font-size:13px; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .rank1 td:first-child{color:#ffd54a;font-weight:700} .rank2 td:first-child{color:#cfd8e3;font-weight:700} .rank3 td:first-child{color:#e0a370;font-weight:700}
+  .error { color:var(--red); }
+  footer { text-align:center; color:var(--sub); font-size:12px; padding:20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Super</span><span>Host</span><span>Roles+</span> 実績</h1>
+  <p>かるわかの SHR 部屋で遊んだ記録を、フレンドコードで確認できます</p>
+</header>
+<main>
+  <section class="card">
+    <h2>自分の記録を見る</h2>
+    <form id="search">
+      <input id="code" placeholder="フレンドコード（例: name#1234）" autocomplete="off" required>
+      <button type="submit">見る</button>
+    </form>
+    <p class="hint">フレンドコードはゲームの設定画面（左上の名前の下）で確認できます。</p>
+    <div id="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>ランキング</h2>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-kind="wins">勝利数</button>
+      <button class="tab" data-kind="streak">最高連勝</button>
+      <button class="tab" data-kind="imp">インポスター勝利</button>
+      <button class="tab" data-kind="titles">称号の数</button>
+    </div>
+    <div id="ranking" class="muted">読み込み中…</div>
+  </section>
+</main>
+<footer>記録は試合が終わるたびに更新されます（廃村は記録しません）</footer>
+
+<script>
+const URL_ = "https://dopygmihkhdqeybmleao.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_5JfYsgahF7KMePmShtOk7g_GZ7jtCVe";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function rpc(name, body) {
+  const res = await fetch(URL_ + name, {
+    method: "POST",
+    headers: { apikey: KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error("通信に失敗しました（" + res.status + "）");
+  return res.json();
+}
+
+document.getElementById("search").addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = document.getElementById("code").value.trim();
+  const out = document.getElementById("result");
+  if (!code.includes("#")) { out.innerHTML = '<p class="error">「名前#数字」の形で入力してください。</p>'; return; }
+  out.innerHTML = '<p class="muted">さがしています…</p>';
+  try {
+    const rows = await rpc("shr_get", { p_code: code });
+    if (!rows.length) { out.innerHTML = '<p class="muted">まだ記録がありません。部屋で1試合遊ぶと記録されます。</p>'; return; }
+    const r = rows[0];
+    const rate = r.games ? Math.round(r.wins / r.games * 100) : 0;
+    out.innerHTML = `
+      <p class="name" style="margin-top:16px">${esc(r.name) || "（名前なし）"}</p>
+      <div class="stats">
+        <div class="stat"><b>${r.wins}</b><small>勝利 / ${r.games}戦</small></div>
+        <div class="stat"><b>${rate}%</b><small>勝率</small></div>
+        <div class="stat"><b>${r.streak}</b><small>いまの連勝</small></div>
+        <div class="stat"><b>${r.best_streak}</b><small>最高連勝</small></div>
+        <div class="stat"><b>${r.imp_wins}</b><small>インポスター勝利</small></div>
+        <div class="stat"><b>${r.crew_survive_wins}</b><small>クルー生存勝利</small></div>
+        <div class="stat"><b>${r.neutral_wins}</b><small>第三陣営勝利</small></div>
+      </div>
+      <h2 style="margin-top:18px">称号</h2>
+      <div class="titles">${r.titles.length ? r.titles.map(t => `<span class="title">${esc(t)}</span>`).join("") : '<span class="muted">まだありません</span>'}</div>
+      <p class="hint">最終更新: ${new Date(r.updated_at).toLocaleString("ja-JP")}</p>`;
+  } catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+});
+
+const LABEL = { wins: "勝利", streak: "連勝", imp: "勝利", titles: "個" };
+async function loadRanking(kind) {
+  const box = document.getElementById("ranking");
+  box.innerHTML = '<span class="muted">読み込み中…</span>';
+  try {
+    const rows = await rpc("shr_ranking", { p_kind: kind });
+    if (!rows.length) { box.innerHTML = '<span class="muted">まだ記録がありません。</span>'; return; }
+    box.innerHTML = `<table><tr><th>順位</th><th>名前</th><th style="text-align:right">記録</th><th style="text-align:right">試合</th></tr>${
+      rows.map(r => `<tr class="rank${r.rank}"><td>${r.rank}</td><td>${esc(r.name) || "—"}</td><td class="num">${r.value}${LABEL[kind]}</td><td class="num">${r.games}</td></tr>`).join("")}</table>`;
+  } catch (err) { box.innerHTML = `<span class="error">${esc(err.message)}</span>`; }
+}
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (!b) return;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b));
+  loadRanking(b.dataset.kind);
+});
+loadRanking("wins");
+</script>
+</body>
+</html>
