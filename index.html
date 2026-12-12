@@ -134,7 +134,7 @@
 
 <header>
   <h1 class="logo"><span class="s">Super</span><span class="h">Host</span><span class="r">Roles</span><span class="plus">+</span></h1>
-  <div class="tag">称号と戦績 ・ かるわかの SHR 部屋</div>
+  <div class="tag">称号と戦績 ・ SHR+ の部屋の合計</div>
 </header>
 
 <main>
@@ -154,7 +154,8 @@
       <button class="tab on" data-kind="wins">勝利数</button>
       <button class="tab" data-kind="streak">最高連勝</button>
       <button class="tab" data-kind="imp">インポスター勝利</button>
-      <button class="tab" data-kind="titles">称号の数</button>
+      <button class="tab" data-kind="kills">キル数</button>
+      <button class="tab" data-kind="games">試合数</button>
     </div>
     <div id="ranking" class="loading">読み込み中</div>
   </section>
@@ -164,13 +165,21 @@
 <script>
 const API = "https://dopygmihkhdqeybmleao.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_5JfYsgahF7KMePmShtOk7g_GZ7jtCVe";
-// MOD の称号一覧と同じ並び
-const TITLES = ["はじめまして（初参加）","初勝利","初キル","常連さん（10戦）","勝ち慣れ（10勝）","わが道を行く（第三陣営で勝利）",
-  "影の実力者（インポスター3勝）","生き残りの達人（クルー生存勝利3回）","波に乗る（3連勝）","七転び八起き（5連敗）","しぶとい（生存10回）",
-  "ハンター（10キル）","船の守り手（クルー10勝）","インポスターの鑑（インポスター10勝）","吊られ慣れ（追放10回）","止まらない（5連勝）",
-  "第三の勢力（第三陣営5勝）","ベテラン（50戦）","働き者（タスク100個）","無双（7連勝）","不屈の魂（10連敗）","負けても楽しい（50敗）",
-  "常勝（50勝）","宇宙船の英雄（クルー30勝）","混沌の支配者（第三陣営15勝）","処刑人（50キル）","恐怖の象徴（インポスター30勝）",
-  "不死身（生存50回）","主（100戦）","神（10連勝）","社畜（タスク500個）","百戦錬磨（100勝）","死神（100キル）","生ける伝説（300戦）"];
+// MOD の称号と同じ条件（全部の部屋の合計で判定する）
+const TITLES = [
+  ["はじめまして（初参加）", r => r.games >= 1], ["初勝利", r => r.wins >= 1], ["初キル", r => r.kills >= 1],
+  ["常連さん（10戦）", r => r.games >= 10], ["勝ち慣れ（10勝）", r => r.wins >= 10], ["わが道を行く（第三陣営で勝利）", r => r.neutral_wins >= 1],
+  ["影の実力者（インポスター3勝）", r => r.imp_wins >= 3], ["生き残りの達人（クルー生存勝利3回）", r => r.crew_survive_wins >= 3],
+  ["波に乗る（3連勝）", r => r.best_streak >= 3], ["七転び八起き（5連敗）", r => r.best_lose_streak >= 5], ["しぶとい（生存10回）", r => r.survived >= 10],
+  ["ハンター（10キル）", r => r.kills >= 10], ["船の守り手（クルー10勝）", r => r.crew_wins >= 10], ["インポスターの鑑（インポスター10勝）", r => r.imp_wins >= 10],
+  ["吊られ慣れ（追放10回）", r => r.exiled >= 10], ["止まらない（5連勝）", r => r.best_streak >= 5], ["第三の勢力（第三陣営5勝）", r => r.neutral_wins >= 5],
+  ["ベテラン（50戦）", r => r.games >= 50], ["働き者（タスク100個）", r => r.tasks >= 100], ["無双（7連勝）", r => r.best_streak >= 7],
+  ["不屈の魂（10連敗）", r => r.best_lose_streak >= 10], ["負けても楽しい（50敗）", r => r.losses >= 50], ["常勝（50勝）", r => r.wins >= 50],
+  ["宇宙船の英雄（クルー30勝）", r => r.crew_wins >= 30], ["混沌の支配者（第三陣営15勝）", r => r.neutral_wins >= 15], ["処刑人（50キル）", r => r.kills >= 50],
+  ["恐怖の象徴（インポスター30勝）", r => r.imp_wins >= 30], ["不死身（生存50回）", r => r.survived >= 50], ["主（100戦）", r => r.games >= 100],
+  ["神（10連勝）", r => r.best_streak >= 10], ["社畜（タスク500個）", r => r.tasks >= 500], ["百戦錬磨（100勝）", r => r.wins >= 100],
+  ["死神（100キル）", r => r.kills >= 100], ["生ける伝説（300戦）", r => r.games >= 300],
+];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 async function rpc(name, body) {
@@ -192,16 +201,15 @@ function renderProfile(r) {
   last = r;
   const out = document.getElementById("result");
   const rate = r.games ? Math.round(r.wins / r.games * 100) : 0;
-  const owned = new Set(r.titles);
-  const known = TITLES.filter(t => owned.has(t));
-  const extra = r.titles.filter(t => !TITLES.includes(t));
+  const ownedList = TITLES.filter(([, ok]) => ok(r)).map(([n]) => n);
+  const owned = new Set(ownedList);
   const total = TITLES.length;
-  const list = (showAll ? TITLES : known.concat(extra)).map(t => `<div class="t ${owned.has(t) ? "on" : ""}"><span class="ic">${owned.has(t) ? "★" : "?"}</span>${esc(owned.has(t) || showAll ? t : "")}</div>`).join("");
-  const latest = r.titles.length ? r.titles[r.titles.length - 1] : null;
+  const list = (showAll ? TITLES.map(([n]) => n) : ownedList).map(t => `<div class="t ${owned.has(t) ? "on" : ""}"><span class="ic">${owned.has(t) ? "★" : "?"}</span>${esc(owned.has(t) || showAll ? t : "")}</div>`).join("");
+  const latest = ownedList.length ? ownedList[ownedList.length - 1] : null;
   out.innerHTML = `<div class="profile">
     <div class="who">
       <div class="avatar">${esc((r.name || "?").slice(0, 1))}</div>
-      <div><div class="name">${esc(r.name) || "（名前なし）"}</div><div class="meta">${r.games}戦 ・ 最終更新 ${new Date(r.updated_at).toLocaleString("ja-JP")}</div></div>
+      <div><div class="name">${esc(r.name) || "（名前なし）"}</div><div class="meta">${r.games}戦 ・ ${r.rooms}部屋で記録 ・ 最終更新 ${new Date(r.updated_at).toLocaleString("ja-JP")}</div></div>
       ${latest ? `<div class="badge-best">★ ${esc(latest)}</div>` : ""}
     </div>
     <div class="ring-row">
@@ -213,6 +221,9 @@ function renderProfile(r) {
         <div class="stat imp"><b>${r.imp_wins}</b><small>インポスター勝利</small></div>
         <div class="stat crew"><b>${r.crew_survive_wins}</b><small>クルー生存勝利</small></div>
         <div class="stat neu"><b>${r.neutral_wins}</b><small>第三陣営勝利</small></div>
+        <div class="stat imp"><b>${r.kills}</b><small>キル</small></div>
+        <div class="stat"><b>${r.survived}</b><small>生存</small></div>
+        <div class="stat"><b>${r.tasks}</b><small>タスク</small></div>
       </div>
     </div>
     <div class="titles-head"><h3>称号</h3><span>${owned.size} / ${total}</span></div>
@@ -242,7 +253,7 @@ document.getElementById("search").addEventListener("submit", async e => {
   } catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
 });
 
-const UNIT = { wins: "勝", streak: "連勝", imp: "勝", titles: "個" };
+const UNIT = { wins: "勝", streak: "連勝", imp: "勝", kills: "キル", games: "戦" };
 async function loadRanking(kind) {
   const box = document.getElementById("ranking");
   box.className = "loading"; box.textContent = "読み込み中";
