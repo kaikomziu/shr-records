@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>試合のまとめ — SHR+ Records</title>
+<meta name="theme-color" content="#070914">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&family=Outfit:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; min-height: 100vh; background: #070914; color: #eef1ff; font-family: "M PLUS Rounded 1c", system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  a { color: #4fd8ff; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 16px 0; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 999px; padding: 10px 20px; cursor: pointer; background: linear-gradient(90deg, #ffc542, #ff9a3c); color: #1a1200; }
+  button.sub { background: rgba(255,255,255,.1); color: #eef1ff; }
+  canvas { width: 100%; height: auto; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .msg { opacity: .8; padding: 40px 0; text-align: center; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  ol { padding-left: 0; list-style: none; margin: 0; }
+  li { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 14px; }
+  li b { font-family: Outfit, sans-serif; color: #a3aacd; display: inline-block; width: 48px; }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">← 実績サイトに戻る</a>
+  <div id="out" class="msg">読み込み中</div>
+</main>
+<script>
+const API = "https://dopygmihkhdqeybmleao.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_5JfYsgahF7KMePmShtOk7g_GZ7jtCVe";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TEAM = { "クルー": "#4fd8ff", "インポスター": "#ff4f6d", "第三陣営": "#9b7bff" };
+
+async function load() {
+  const out = document.getElementById("out");
+  const id = new URLSearchParams(location.search).get("id");
+  if (!id) { out.textContent = "試合が指定されていません。"; return; }
+  try {
+    const res = await fetch(API + "shr_match", { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ p_id: Number(id) }) });
+    if (!res.ok) throw new Error("通信に失敗しました（" + res.status + "）");
+    const [m] = await res.json();
+    if (!m) { out.textContent = "この試合は見つかりませんでした（古い試合は消えます）。"; return; }
+    await document.fonts.ready;
+    const canvas = draw(m);
+    out.className = "";
+    out.innerHTML = `<div class="bar"><button id="save">画像を保存</button><button class="sub" id="copy">ページのURLをコピー</button></div>`;
+    out.appendChild(canvas);
+    const ev = m.details?.events || [];
+    if (ev.length) out.insertAdjacentHTML("beforeend", `<h2>ふり返り</h2><ol>${ev.map(e => `<li><b>${esc(e.t)}</b>${esc(e.text)}</li>`).join("")}</ol>`);
+    document.getElementById("save").onclick = () => {
+      const a = document.createElement("a");
+      a.download = `shr-match-${m.id}.png`; a.href = canvas.toDataURL("image/png"); a.click();
+    };
+    document.getElementById("copy").onclick = async e => {
+      await navigator.clipboard.writeText(location.href); e.target.textContent = "コピーしました";
+    };
+  } catch (err) { out.textContent = err.message; }
+}
+
+// まとめ画像を描く（1200×675、X や Discord に貼りやすい大きさ）
+function draw(m) {
+  const W = 1200, H = 675, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const color = TEAM[m.winner] || "#ffc542";
+  const bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#0d1030"); bg.addColorStop(1, "#1a0b26");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // 星
+  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * .5})`; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
+  // 勝利陣営の光
+  const glow = g.createRadialGradient(170, 120, 10, 170, 120, 420);
+  glow.addColorStop(0, color + "66"); glow.addColorStop(1, "transparent");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+
+  g.fillStyle = "#a3aacd"; g.font = "700 22px Outfit, 'M PLUS Rounded 1c'";
+  g.fillText(`SHR+  ·  ${m.map}  ·  ${m.players}人  ·  ${m.room}の部屋  ·  ${new Date(m.ended_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`, 56, 70);
+  g.fillStyle = color; g.font = "800 72px 'M PLUS Rounded 1c'";
+  g.fillText(`${m.winner || "—"} の勝利`, 56, 160);
+  if (m.mvp) { g.fillStyle = "#ffc542"; g.font = "700 28px 'M PLUS Rounded 1c'"; g.fillText(`★ MVP  ${m.mvp}`, 60, 210); }
+
+  // プレイヤー一覧（2列）
+  const ps = (m.details?.players || []).slice().sort((a, b) => (b.win - a.win) || (b.kills - a.kills));
+  const colW = 540, rowH = 40, top = 250;
+  ps.forEach((p, i) => {
+    const col = i < 8 ? 0 : 1, row = i % 8, x = 56 + col * (colW + 32), y = top + row * (rowH + 10);
+    g.fillStyle = p.win ? "rgba(255,197,66,.12)" : "rgba(255,255,255,.05)";
+    g.beginPath(); g.roundRect(x, y, colW, rowH, 12); g.fill();
+    g.fillStyle = p.color || "#fff"; g.beginPath(); g.roundRect(x, y, 6, rowH, 3); g.fill();
+    g.font = "700 19px 'M PLUS Rounded 1c'"; g.fillStyle = p.alive ? "#eef1ff" : "#7d84a8";
+    g.fillText((p.win ? "👑 " : "") + cut(g, p.name, 190), x + 18, y + 27);
+    g.fillStyle = p.color || "#fff"; g.font = "700 16px 'M PLUS Rounded 1c'";
+    g.fillText(cut(g, p.role || "", 150), x + 230, y + 26);
+    g.fillStyle = "#a3aacd"; g.font = "700 15px Outfit, 'M PLUS Rounded 1c'";
+    const right = `${p.kills}キル${p.tasksTotal ? `  ${p.tasks}/${p.tasksTotal}` : ""}${p.alive ? "" : "  ✝"}`;
+    g.fillText(right, x + colW - 14 - g.measureText(right).width, y + 26);
+  });
+  if (!ps.length) { g.fillStyle = "#a3aacd"; g.font = "700 22px 'M PLUS Rounded 1c'"; g.fillText("この試合はプレイヤーの詳細がありません", 56, 300); }
+
+  g.fillStyle = "rgba(255,255,255,.45)"; g.font = "700 16px Outfit, sans-serif";
+  g.fillText("kaikomziu.github.io/shr-records", W - 300, H - 28);
+  return c;
+}
+function cut(g, text, max) {
+  let t = String(text ?? "");
+  if (g.measureText(t).width <= max) return t;
+  while (t.length > 1 && g.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+load();
+</script>
+</body>
+</html>
